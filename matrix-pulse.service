@@ -1,0 +1,25 @@
+[Unit]
+Description=Matrix Pulse - Ergo Matrix input-block activity monitor (SSE server)
+Documentation=https://github.com/odiseusme/matrix-pulse
+After=network.target matrix-devnet.service
+Wants=matrix-devnet.service
+
+[Service]
+Type=simple
+User=<USER>
+Group=<USER>
+WorkingDirectory=/home/<USER>/matrix-pulse
+ExecStart=/usr/bin/python3 /home/<USER>/matrix-pulse/sse_server.py --port 8347 --node-port 9052 --info-every 2.0
+Restart=on-failure
+RestartSec=3
+# security hardening: this service only reads the journal + serves a loopback HTTP port
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=/home/<USER>/matrix-pulse
+# adm grants read access to the systemd journal
+SupplementaryGroups=adm
+
+[Install]
+WantedBy=multi-user.target

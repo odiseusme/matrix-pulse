@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matrix Pulse - contract sink (Pass 3)</title>
+<style>
+  body { font-family: ui-monospace, Menlo, Consolas, monospace; margin: 0;
+         background:#0d1117; color:#c9d1d9; font-size:13px; }
+  header { padding:10px 14px; border-bottom:1px solid #21262d; display:flex;
+           gap:18px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:14px; margin:0; color:#e6edf3; font-weight:600; }
+  .state { padding:3px 10px; border-radius:4px; font-weight:700; letter-spacing:.5px; }
+  .CONNECTED { background:#1a4d2e; color:#56d364; }
+  .GAP       { background:#5a1e02; color:#ffa657; }
+  .STALE     { background:#5a1e02; color:#ffa657; }
+  .DISCONNECTED { background:#4d1a1a; color:#f85149; }
+  .rollups { display:flex; gap:16px; padding:8px 14px; border-bottom:1px solid #21262d;
+             flex-wrap:wrap; }
+  .stat { background:#161b22; border:1px solid #21262d; border-radius:5px; padding:6px 10px; }
+  .stat b { color:#e6edf3; font-size:16px; } .stat span { color:#8b949e; }
+  #log { padding:8px 14px; max-height:60vh; overflow:auto; white-space:pre-wrap;
+         word-break:break-all; line-height:1.5; }
+  .card-frame { color:#7d8590; } .card-event { color:#ffa657; font-weight:600; }
+  .card-hello { color:#56d364; } .card-health { color:#79c0ff; }
+  .card-gap   { color:#f85149; font-weight:700; }
+  .infobar { display:flex; gap:0; padding:0; border-bottom:1px solid #21262d;
+             flex-wrap:wrap; background:#0a0e14; }
+  .igrp { display:flex; gap:14px; padding:8px 14px; flex-wrap:wrap; align-items:center; }
+  .igrp.matrix { border-left:2px solid #1f6feb33; background:#0d1320; }
+  .i { font-size:12px; } .i b { color:#e6edf3; } .i span { color:#6e7681; }
+  .ilabel { color:#6e7681; font-size:10px; text-transform:uppercase; letter-spacing:.5px;
+            padding:8px 14px 0; width:100%; }
+  .iwarn { color:#ffa657; padding:8px 14px; font-size:12px; }
+
+</style>
+</head>
+<body>
+<header>
+  <h1>Matrix Pulse</h1>
+  <span>contract sink &middot; Pass 3</span>
+  <span id="state" class="state DISCONNECTED">DISCONNECTED</span>
+  <span id="parser" style="color:#8b949e"></span>
+</header>
+<div class="infobar" id="infobar">
+  <div class="igrp" id="igrp-node">
+    <span class="ilabel">node</span>
+    <div class="i"><span>ver</span> <b id="i-ver">-</b></div>
+    <div class="i"><span>net</span> <b id="i-net">-</b></div>
+    <div class="i"><span>name</span> <b id="i-name">-</b></div>
+    <div class="i"><span>height</span> <b id="i-height">-</b></div>
+    <div class="i"><span>sync</span> <b id="i-sync">-</b></div>
+    <div class="i"><span>peers</span> <b id="i-peers">-</b></div>
+    <div class="i"><span>mempool</span> <b id="i-mem">-</b></div>
+    <div class="i"><span>mining</span> <b id="i-mining">-</b></div>
+  </div>
+  <div class="igrp matrix" id="igrp-matrix">
+    <span class="ilabel">matrix</span>
+    <div class="i"><span>subblk/blk</span> <b id="i-spb">-</b></div>
+    <div class="i"><span>tip</span> <b id="i-tip">-</b></div>
+    <div class="i"><span>tree forks</span> <b id="i-forks">-</b></div>
+    <div class="i"><span>best depth</span> <b id="i-depth">-</b></div>
+    <div class="i"><span>difficulty</span> <b id="i-diff">-</b></div>
+  </div>
+</div>
+<div class="rollups">
+  <div class="stat"><b id="r-arrivals">0</b> <span>arrivals</span></div>
+  <div class="stat"><b id="r-applies">0</b> <span>applies</span></div>
+  <div class="stat"><b id="r-disc">0</b> <span>disconnected</span></div>
+  <div class="stat"><b id="r-switch">0</b> <span>fork-switches</span></div>
+  <div class="stat"><b id="r-frames">0</b> <span>frames</span></div>
+  <div class="stat"><b id="r-gaps">0</b> <span>gaps</span></div>
+</div>
+<div id="log"></div>
+
+<script>
+(function(){
+  var R = { arrivals:0, applies:0, disc:0, switch:0, frames:0, gaps:0 };
+  var lastSeq = null, lastFrameAt = 0, es = null;
+  var logEl = document.getElementById('log');
+  var stateEl = document.getElementById('state');
+  var STALE_MS = 500;
+
+  function setState(s){ stateEl.className = 'state ' + s; stateEl.textContent = s; }
+  function setNum(id,v){ document.getElementById(id).textContent = v; }
+  function setT(id,v){ var e=document.getElementById(id); if(e) e.textContent = (v===null||v===undefined)?'-':v; }
+  function refresh(){
+    setNum('r-arrivals',R.arrivals); setNum('r-applies',R.applies);
+    setNum('r-disc',R.disc); setNum('r-switch',R.switch);
+    setNum('r-frames',R.frames); setNum('r-gaps',R.gaps);
+  }
+  function append(cls, text){
+    var d = document.createElement('div'); d.className = cls; d.textContent = text;
+    logEl.insertBefore(d, logEl.firstChild);
+    while (logEl.childNodes.length > 40) logEl.removeChild(logEl.lastChild);
+  }
+
+  function connect(){
+    es = new EventSource('/events');
+    es.onopen = function(){ setState('CONNECTED'); };
+    es.onerror = function(){ setState('DISCONNECTED'); };
+    es.onmessage = function(ev){
+      var c; try { c = JSON.parse(ev.data); } catch(e){ return; }
+      // gap detection runs ONLY on in-band stream cards (hello/frame/event/health/tree),
+      // which carry a numeric seq. Out-of-band cards (info) have infoSeq, not seq, and
+      // must NOT participate in gap detection.
+      if (typeof c.seq === 'number'){
+        if (lastSeq !== null && c.seq !== lastSeq + 1){
+          R.gaps++; append('card-gap', 'GAP: seq jumped '+lastSeq+' -> '+c.seq);
+          setState('GAP');
+        }
+        lastSeq = c.seq;
+      }
+
+      if (c.type === 'hello'){
+        document.getElementById('parser').textContent = c.parserVersion + ' @ ' + c.windowMs + 'ms';
+        append('card-hello', 'hello  '+JSON.stringify(c));
+      } else if (c.type === 'frame'){
+        R.frames++;
+        R.arrivals += c.arrivals; R.applies += c.applies; R.disc += c.disconnected;
+        lastFrameAt = Date.now();
+        if (stateEl.textContent !== 'CONNECTED') setState('CONNECTED');
+        // only log nonzero frames to keep the sink readable
+        if (c.arrivals + c.applies + c.disconnected > 0)
+          append('card-frame', 'frame  seq='+c.seq+'  a='+c.arrivals+' ap='+c.applies+' d='+c.disconnected+'  ('+c.tEmitted+')');
+      } else if (c.type === 'event'){
+        R.switch++;
+        append('card-event', 'EVENT  fork_switch rollingBack='+c.rollingBack+' processed='+c.processed+'  ('+c.ts+')');
+      } else if (c.type === 'health'){
+        append('card-health', 'health unknownRate='+c.unknownRate+' lines='+c.linesProcessed);
+      } else if (c.type === 'info'){
+        if (c.available){
+          setT('i-ver', c.appVersion); setT('i-net', c.network); setT('i-name', c.nodeName);
+          setT('i-height', c.fullHeight);
+          setT('i-sync', (c.fullHeight===c.headersHeight) ? 'OK' : (c.headersHeight+' hdr'));
+          setT('i-peers', c.peersCount); setT('i-mem', c.unconfirmedCount);
+          setT('i-mining', c.isMining ? 'ON' : 'off');
+          setT('i-spb', c.subblocksPerBlock);
+          setT('i-tip', c.bestInputBlock ? (c.bestInputBlock.slice(0,10)+'..') : '(none)');
+          setT('i-diff', c.difficulty);
+        } else { setT('i-ver', 'info unavailable'); }
+      } else if (c.type === 'tree'){
+        setT('i-forks', c.forks); setT('i-depth', c.bestDepth);
+      }
+      refresh();
+    };
+  }
+
+  // stale detector: frames should arrive ~10/sec; if none for STALE_MS, say STALE
+  setInterval(function(){
+    if (stateEl.textContent === 'CONNECTED' && lastFrameAt &&
+        Date.now() - lastFrameAt > STALE_MS){
+      setState('STALE');
+    }
+  }, 200);
+
+  connect();
+})();
+</script>
+</body>
+</html>
