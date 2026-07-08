@@ -9,27 +9,36 @@ live node/Matrix status header.
 
 Standard library only. No external Python dependencies.
 
-> **Scope:** this is a bare-bones but complete monitor — a live status header
-> plus a scrolling activity stream with rollups, gap/stale detection, and
-> per-event fork-switch reporting. A richer animated "activity flow"
-> visualization is planned but not included here.
+> **Scope:** this is a focused read-only monitor: a terminal-style dashboard
+> with in-place live heartbeat values, cumulative rollups, responsive
+> diagnostics, bounded notices, and gap/stale detection. It observes and
+> displays the node/journal stream; it does not provide consensus or
+> confirmation guarantees.
 
 ## What it shows
 
-**Node header** (polled from the node's `/info` REST endpoint every 2s):
-node version, network, name, height, sync state, peers, mempool, mining.
+**Node diagnostics** (polled from the node's `/info` REST endpoint every 2s):
+node version, network, name, full processed height, best-known headers height,
+processing lag, sync state, peers, mempool, and mining state, with a clear
+unavailable state when `/info` cannot be read.
 
-**Matrix header:** sub-blocks-per-block, current input-block tip, live
-competing-forks count and best fork depth (from the input-block tree),
+**Matrix diagnostics:** sub-blocks-per-block, current input-block tip, live
+competing-forks count and best fork depth (from the input-block tree), and
 difficulty.
 
-**Activity stream** (parsed from the journal, ~10 windows/sec):
-- `arrivals` — sub-blocks being processed
-- `applies` — input-block transactions applied
-- `disconnected` — sub-blocks filed to the parent-missing queue
-- `fork-switches` — discrete reorg events, with rollback depth and processed count
-- running rollups, frame counter, and gap counter
-- connection state: CONNECTED / GAP / STALE / DISCONNECTED
+**Parser health diagnostics:** unknown-line rate, lines processed, and the last
+health update from the parser.
+
+**Real-time heartbeat** (parsed from the journal, ~10 windows/sec): updates one
+in-place terminal-style component with the latest frame sequence number,
+`arrivals`, `applies`, `disconnected`, and emitted timestamp. Normal frames do
+not append rows to the page.
+
+**Cumulative rollups and notices:** running totals for arrivals, applies,
+disconnected events, fork switches, frames, and gaps, plus a bounded
+newest-first notices log for session start, fork switches, sequence gaps, and
+meaningful parser-health changes. Gap detection and stale-frame detection remain
+visible separately from the EventSource connection state.
 
 ## Architecture
 
@@ -46,23 +55,27 @@ journalctl -u <unit> -f
    sse_server.py      relay cards to browsers over SSE + poll /info
         │
         ▼
-     browser          index.html renders header + activity stream
+     browser          index.html renders dashboard + heartbeat + notices
 ```
 
 The card contract (schema `matrix-pulse-1`):
 
 | card     | meaning |
 |----------|---------|
-| `hello`  | sent once at stream open: schema, parser version, window size |
+| `hello`  | sent once by the aggregator at stream open: schema, parser version, window size |
 | `frame`  | one per time window, always emitted (zeros included, so *idle* is distinguishable from *dead*); carries arrivals/applies/disconnected counts |
 | `event`  | a discrete fork-switch, with rollback + processed depth |
 | `health` | parser health (lines processed, unknown-line rate) |
 | `info`   | out-of-band node/Matrix status, polled from `/info` |
-| `tree`   | out-of-band competing-forks count + best depth |
+| `tree`   | sequenced competing-forks count + best depth |
 
 In-band cards (`hello`/`frame`/`event`/`health`/`tree`) carry a monotonic
 `seq` for gap detection. Out-of-band `info` cards carry their own `infoSeq`
-and are excluded from gap detection.
+and are excluded from gap detection. If a browser connects after the original
+`hello` has already passed, the SSE server may replay an unsequenced
+`hello` metadata snapshot with `snapshot: true`; because it has no numeric
+`seq`, it restores parser/window metadata without participating in gap
+detection.
 
 ## Requirements
 

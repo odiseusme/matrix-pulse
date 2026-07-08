@@ -5,153 +5,990 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matrix Pulse - contract sink (Pass 3)</title>
 <style>
-  body { font-family: ui-monospace, Menlo, Consolas, monospace; margin: 0;
-         background:#0d1117; color:#c9d1d9; font-size:13px; }
-  header { padding:10px 14px; border-bottom:1px solid #21262d; display:flex;
-           gap:18px; align-items:center; flex-wrap:wrap; }
-  h1 { font-size:14px; margin:0; color:#e6edf3; font-weight:600; }
-  .state { padding:3px 10px; border-radius:4px; font-weight:700; letter-spacing:.5px; }
-  .CONNECTED { background:#1a4d2e; color:#56d364; }
-  .GAP       { background:#5a1e02; color:#ffa657; }
-  .STALE     { background:#5a1e02; color:#ffa657; }
-  .DISCONNECTED { background:#4d1a1a; color:#f85149; }
-  .rollups { display:flex; gap:16px; padding:8px 14px; border-bottom:1px solid #21262d;
-             flex-wrap:wrap; }
-  .stat { background:#161b22; border:1px solid #21262d; border-radius:5px; padding:6px 10px; }
-  .stat b { color:#e6edf3; font-size:16px; } .stat span { color:#8b949e; }
-  #log { padding:8px 14px; max-height:60vh; overflow:auto; white-space:pre-wrap;
-         word-break:break-all; line-height:1.5; }
-  .card-frame { color:#7d8590; } .card-event { color:#ffa657; font-weight:600; }
-  .card-hello { color:#56d364; } .card-health { color:#79c0ff; }
-  .card-gap   { color:#f85149; font-weight:700; }
-  .infobar { display:flex; gap:0; padding:0; border-bottom:1px solid #21262d;
-             flex-wrap:wrap; background:#0a0e14; }
-  .igrp { display:flex; gap:14px; padding:8px 14px; flex-wrap:wrap; align-items:center; }
-  .igrp.matrix { border-left:2px solid #1f6feb33; background:#0d1320; }
-  .i { font-size:12px; } .i b { color:#e6edf3; } .i span { color:#6e7681; }
-  .ilabel { color:#6e7681; font-size:10px; text-transform:uppercase; letter-spacing:.5px;
-            padding:8px 14px 0; width:100%; }
-  .iwarn { color:#ffa657; padding:8px 14px; font-size:12px; }
+  :root {
+    color-scheme: dark;
+    --bg: #050806;
+    --panel: #09110c;
+    --line: #173322;
+    --line-soft: #102417;
+    --text: #d4ded7;
+    --muted: #87968c;
+    --dim: #607166;
+    --green: #58d678;
+    --green-strong: #7dff9b;
+    --amber: #f0b45a;
+    --red: #ff6666;
+    --blue: #7cc7ff;
+    --shadow: rgba(88, 214, 120, .18);
+  }
 
+  * { box-sizing: border-box; }
+
+  html { height: 100%; }
+
+  body {
+    margin: 0;
+    min-width: 0;
+    min-height: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at top left, rgba(35, 120, 62, .16), transparent 36rem),
+      var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .shell {
+    width: min(1480px, 100%);
+    margin: 0 auto;
+    padding: 9px 12px;
+  }
+
+  header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px;
+    align-items: end;
+    padding: 0 0 7px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  h1, h2, p { margin: 0; }
+
+  h1 {
+    color: #f0fff4;
+    font-size: clamp(20px, 2.4vw, 30px);
+    line-height: 1.05;
+    letter-spacing: 0;
+    text-shadow: 0 0 22px var(--shadow);
+  }
+
+  .subtitle { margin-top: 2px; color: var(--muted); }
+
+  .context {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    color: var(--dim);
+  }
+
+  .header-tools {
+    display: grid;
+    justify-items: end;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .status-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 27px;
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--muted);
+    font-weight: 700;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+
+  .status::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dim);
+  }
+
+  .status-label {
+    color: var(--dim);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .status-connected { color: var(--green-strong); border-color: #2a7d42; }
+  .status-connected::before { background: var(--green); box-shadow: 0 0 12px var(--shadow); }
+  .status-disconnected { color: var(--red); border-color: #6f2828; }
+  .status-disconnected::before { background: var(--red); }
+  .status-waiting { color: var(--blue); border-color: #275371; }
+  .status-waiting::before { background: var(--blue); }
+  .status-live { color: var(--green-strong); border-color: #2a7d42; }
+  .status-live::before { background: var(--green); box-shadow: 0 0 12px var(--shadow); }
+  .status-stale, .status-gap { color: var(--amber); border-color: #765225; }
+  .status-stale::before, .status-gap::before { background: var(--amber); }
+
+  .parser-strip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 10px;
+    max-width: 100%;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .parser-strip b { color: var(--text); font-weight: 600; }
+  .parser-label { color: var(--green-strong); font-weight: 700; }
+
+  main {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+    min-height: 0;
+    padding-top: 8px;
+  }
+
+  section { min-width: 0; }
+
+  .section-title, .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .section-title { margin-bottom: 5px; }
+
+  .card-head {
+    min-height: 24px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .card-head h2, .section-title h2 {
+    color: #e8f6ec;
+    font-size: 12px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .diagnostics {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .panel, .stat, .heartbeat, .notices {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(13, 23, 17, .98), rgba(7, 13, 9, .98));
+  }
+
+  .panel {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  .panel h2 {
+    color: #e8f6ec;
+    font-size: 12px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .kv {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 3px 10px;
+    margin-top: 7px;
+  }
+
+  .kv dt {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .kv dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .truncate {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .unavailable { color: var(--amber); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .stat {
+    min-width: 0;
+    padding: 6px 9px;
+  }
+
+  .stat strong {
+    display: block;
+    color: var(--green-strong);
+    font-size: clamp(17px, 1.7vw, 23px);
+    line-height: 1.1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-shadow: 0 0 18px var(--shadow);
+  }
+
+  .stat span {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .live-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 64fr) minmax(300px, 36fr);
+    gap: 10px;
+    min-height: 0;
+  }
+
+  .live-section {
+    min-height: 0;
+    display: grid;
+  }
+
+  .heartbeat {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 9px 11px;
+    overflow: hidden;
+  }
+
+  .heartbeat::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .heartbeat.tick-a::after, .heartbeat.tick-b::after { animation: tick-ring 180ms ease-out; }
+
+  @keyframes tick-ring {
+    from { opacity: 1; border-color: rgba(125, 255, 155, .58); }
+    to { opacity: 0; border-color: transparent; }
+  }
+
+  .heartbeat-body {
+    min-height: 0;
+    height: 100%;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 9px;
+  }
+
+  .heartbeat-values {
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .pulse-value {
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 5px;
+    padding: 8px 9px;
+    border: 1px solid var(--line-soft);
+    border-radius: 6px;
+    background: rgba(5, 8, 6, .45);
+  }
+
+  .activity-total {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .activity-total-label {
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .activity-total strong {
+    color: var(--green-strong);
+    font-size: clamp(22px, 3vw, 36px);
+    line-height: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-shadow: 0 0 18px var(--shadow);
+  }
+
+  .activity-live {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+  }
+
+  .activity-lamp {
+    width: 15px;
+    height: 15px;
+    border: 1px solid #314236;
+    border-radius: 3px;
+    background: rgba(5, 8, 6, .55);
+  }
+
+  .activity-lamp.is-active { box-shadow: 0 0 18px var(--shadow); }
+  .lamp-arrival.is-active { border-color: var(--green); background: var(--green); }
+  .lamp-apply.is-active { border-color: var(--blue); background: var(--blue); }
+  .lamp-disconnected.is-active { border-color: var(--amber); background: var(--amber); box-shadow: 0 0 16px rgba(240, 180, 90, .2); }
+
+  .pulse-state {
+    color: var(--dim);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    white-space: nowrap;
+  }
+
+  .pulse-value.is-active .pulse-state { color: #f0fff4; }
+  .pulse-value.activity-arrival.is-active .pulse-state { color: var(--green-strong); }
+  .pulse-value.activity-apply.is-active .pulse-state { color: var(--blue); }
+  .pulse-value.activity-disconnected.is-active .pulse-state { color: var(--amber); }
+
+  .pulse-count {
+    min-width: 2em;
+    padding: 1px 5px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    color: transparent;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .pulse-count.is-visible {
+    border-color: var(--line);
+    color: var(--text);
+    background: rgba(5, 8, 6, .65);
+  }
+
+  .activity-support {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: center;
+    gap: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line-soft);
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .activity-support span {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .activity-support b {
+    min-width: 0;
+    color: var(--text);
+    font-size: clamp(16px, 1.8vw, 22px);
+    line-height: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .notices {
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 9px 9px 0;
+    overflow: hidden;
+  }
+
+  .notice-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .notice-list { display: grid; }
+
+  .notice {
+    display: grid;
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line-soft);
+    overflow-wrap: anywhere;
+  }
+
+  .notice:last-child { border-bottom: 0; }
+  .notice time { color: var(--dim); }
+  .notice span { min-width: 0; }
+  .notice-hello span { color: var(--green-strong); }
+  .notice-event span, .notice-health span { color: var(--amber); }
+  .notice-gap span, .notice-error span { color: var(--red); font-weight: 700; }
+
+  :focus-visible { outline: 2px solid var(--green-strong); outline-offset: 3px; }
+
+  @media (min-width: 781px) {
+    html, body { height: 100%; }
+    body { overflow: hidden; }
+    .shell {
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 780px) {
+    .diagnostics { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .live-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 720px) {
+    .shell { padding: 10px; }
+    header { grid-template-columns: 1fr; align-items: start; }
+    .header-tools { justify-items: start; }
+    .status-row, .parser-strip { justify-content: flex-start; }
+    .kv { grid-template-columns: 1fr; gap: 3px; }
+    .kv dd { white-space: normal; }
+    .stats, .heartbeat-values { grid-template-columns: 1fr; }
+    .activity-support { grid-template-columns: 1fr 1fr; white-space: nowrap; }
+    .notice { grid-template-columns: 1fr; gap: 2px; }
+    .notices { min-height: 220px; }
+  }
+
+  @media (max-width: 460px) {
+    .stats, .heartbeat-values { grid-template-columns: 1fr; }
+  }
+
+  @media (min-width: 781px) and (max-height: 760px) {
+    .shell { padding-top: 8px; padding-bottom: 8px; }
+    main { gap: 7px; padding-top: 7px; }
+    header { padding-bottom: 6px; }
+    .panel { padding: 7px 9px; }
+    .kv { gap: 3px 8px; margin-top: 6px; }
+    .stat { padding: 6px 8px; }
+    .heartbeat { padding: 8px 10px; }
+    .heartbeat-body { gap: 8px; }
+    .activity-total strong { font-size: clamp(20px, 2.5vw, 30px); }
+    .notices { padding-top: 8px; }
+    .notice { padding-top: 5px; padding-bottom: 5px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .001ms !important;
+      scroll-behavior: auto !important;
+    }
+    .heartbeat.tick-a::after, .heartbeat.tick-b::after { animation: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Matrix Pulse</h1>
-  <span>contract sink &middot; Pass 3</span>
-  <span id="state" class="state DISCONNECTED">DISCONNECTED</span>
-  <span id="parser" style="color:#8b949e"></span>
-</header>
-<div class="infobar" id="infobar">
-  <div class="igrp" id="igrp-node">
-    <span class="ilabel">node</span>
-    <div class="i"><span>ver</span> <b id="i-ver">-</b></div>
-    <div class="i"><span>net</span> <b id="i-net">-</b></div>
-    <div class="i"><span>name</span> <b id="i-name">-</b></div>
-    <div class="i"><span>height</span> <b id="i-height">-</b></div>
-    <div class="i"><span>sync</span> <b id="i-sync">-</b></div>
-    <div class="i"><span>peers</span> <b id="i-peers">-</b></div>
-    <div class="i"><span>mempool</span> <b id="i-mem">-</b></div>
-    <div class="i"><span>mining</span> <b id="i-mining">-</b></div>
-  </div>
-  <div class="igrp matrix" id="igrp-matrix">
-    <span class="ilabel">matrix</span>
-    <div class="i"><span>subblk/blk</span> <b id="i-spb">-</b></div>
-    <div class="i"><span>tip</span> <b id="i-tip">-</b></div>
-    <div class="i"><span>tree forks</span> <b id="i-forks">-</b></div>
-    <div class="i"><span>best depth</span> <b id="i-depth">-</b></div>
-    <div class="i"><span>difficulty</span> <b id="i-diff">-</b></div>
-  </div>
+<div class="shell">
+  <header>
+    <div>
+      <h1>Matrix Pulse</h1>
+      <p class="subtitle">Ergo Matrix devnet monitor</p>
+      <p class="context">
+        <span>contract sink &middot; Pass 3</span>
+        <span id="parser-meta">parser pending &middot; window pending</span>
+      </p>
+    </div>
+    <div class="header-tools">
+      <div class="status-row" aria-label="stream status">
+        <div id="connection-status" class="status status-disconnected">
+          <span class="status-label">Connection</span>
+          <span id="connection-status-text">DISCONNECTED</span>
+        </div>
+        <div id="stream-status" class="status status-waiting">
+          <span class="status-label">Stream</span>
+          <span id="stream-status-text">WAITING</span>
+        </div>
+      </div>
+      <div class="parser-strip" aria-labelledby="parser-title">
+        <span id="parser-title" class="parser-label">Parser</span>
+        <span>unknown <b id="health-unknown-rate">-</b></span>
+        <span>lines <b id="health-lines">-</b></span>
+        <span>received locally <b id="health-last">-</b></span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section aria-label="Diagnostics">
+      <div class="diagnostics">
+        <section class="panel" aria-labelledby="node-title">
+          <h2 id="node-title">Node</h2>
+          <dl class="kv">
+            <dt>Version</dt><dd id="node-version" title="">-</dd>
+            <dt>Network</dt><dd id="node-network">-</dd>
+            <dt>Node name</dt><dd id="node-name" title="">-</dd>
+            <dt>Full height</dt><dd id="node-height">-</dd>
+            <dt>Best-known headers height</dt><dd id="node-headers-height">-</dd>
+            <dt>Processing lag</dt><dd id="node-processing-lag">-</dd>
+            <dt>Sync state</dt><dd id="node-sync">-</dd>
+            <dt>Peer count</dt><dd id="node-peers">-</dd>
+            <dt>Mempool / unconfirmed</dt><dd id="node-mempool">-</dd>
+            <dt>Mining state</dt><dd id="node-mining">-</dd>
+          </dl>
+        </section>
+
+        <section class="panel" aria-labelledby="matrix-title">
+          <h2 id="matrix-title">Matrix</h2>
+          <dl class="kv">
+            <dt>Sub-blocks per block</dt><dd id="matrix-spb">-</dd>
+            <dt>Current input-block tip</dt><dd><span id="matrix-tip" class="truncate" title="">-</span></dd>
+            <dt>Competing tree forks</dt><dd id="matrix-forks">-</dd>
+            <dt>Best fork depth</dt><dd id="matrix-depth">-</dd>
+            <dt>Difficulty</dt><dd id="matrix-difficulty" title="">-</dd>
+          </dl>
+        </section>
+      </div>
+    </section>
+
+    <div class="live-grid">
+      <section class="live-section" aria-labelledby="heartbeat-title">
+        <div id="heartbeat" class="heartbeat" aria-label="Real-time heartbeat values">
+          <div class="card-head">
+            <h2 id="heartbeat-title">Live Activity</h2>
+            <span id="heartbeat-emitted">Server emitted -</span>
+          </div>
+          <div class="heartbeat-body">
+            <div class="heartbeat-values">
+              <div id="activity-arrivals" class="pulse-value activity-arrival">
+                <div class="activity-total"><span class="activity-total-label">Arrivals</span><strong id="rollup-arrivals">0</strong></div>
+                <div class="activity-live"><span id="activity-arrivals-lamp" class="activity-lamp lamp-arrival" aria-hidden="true"></span><span id="heartbeat-arrivals" class="pulse-state">QUIET</span><span id="heartbeat-arrivals-count" class="pulse-count" aria-label="latest arrival count"></span></div>
+              </div>
+              <div id="activity-applies" class="pulse-value activity-apply">
+                <div class="activity-total"><span class="activity-total-label">Applies</span><strong id="rollup-applies">0</strong></div>
+                <div class="activity-live"><span id="activity-applies-lamp" class="activity-lamp lamp-apply" aria-hidden="true"></span><span id="heartbeat-applies" class="pulse-state">QUIET</span><span id="heartbeat-applies-count" class="pulse-count" aria-label="latest apply count"></span></div>
+              </div>
+              <div id="activity-disconnected" class="pulse-value activity-disconnected">
+                <div class="activity-total"><span class="activity-total-label">Disconnected</span><strong id="rollup-disconnected">0</strong></div>
+                <div class="activity-live"><span id="activity-disconnected-lamp" class="activity-lamp lamp-disconnected" aria-hidden="true"></span><span id="heartbeat-disconnected" class="pulse-state">QUIET</span><span id="heartbeat-disconnected-count" class="pulse-count" aria-label="latest disconnected count"></span></div>
+              </div>
+            </div>
+            <div class="activity-support" aria-label="supporting stream metrics">
+              <span>Sequence <b id="heartbeat-seq">-</b></span>
+              <span>Frames <b id="rollup-frames">0</b></span>
+              <span>Fork switches <b id="rollup-switches">0</b></span>
+              <span>Gaps <b id="rollup-gaps">0</b></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="live-section" aria-labelledby="notices-title">
+        <div class="notices">
+          <div class="card-head">
+            <h2 id="notices-title">System Notices &amp; Diagnostics</h2>
+            <span>Newest first &middot; max 100</span>
+          </div>
+          <div class="notice-scroll" aria-live="polite" aria-relevant="additions">
+            <div id="notice-list" class="notice-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
 </div>
-<div class="rollups">
-  <div class="stat"><b id="r-arrivals">0</b> <span>arrivals</span></div>
-  <div class="stat"><b id="r-applies">0</b> <span>applies</span></div>
-  <div class="stat"><b id="r-disc">0</b> <span>disconnected</span></div>
-  <div class="stat"><b id="r-switch">0</b> <span>fork-switches</span></div>
-  <div class="stat"><b id="r-frames">0</b> <span>frames</span></div>
-  <div class="stat"><b id="r-gaps">0</b> <span>gaps</span></div>
-</div>
-<div id="log"></div>
 
 <script>
 (function(){
-  var R = { arrivals:0, applies:0, disc:0, switch:0, frames:0, gaps:0 };
-  var lastSeq = null, lastFrameAt = 0, es = null;
-  var logEl = document.getElementById('log');
-  var stateEl = document.getElementById('state');
   var STALE_MS = 500;
+  var NOTICE_LIMIT = 100;
+  var ACTIVITY_HOLD_MS = 500;
+  var prefersReducedMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function setState(s){ stateEl.className = 'state ' + s; stateEl.textContent = s; }
-  function setNum(id,v){ document.getElementById(id).textContent = v; }
-  function setT(id,v){ var e=document.getElementById(id); if(e) e.textContent = (v===null||v===undefined)?'-':v; }
-  function refresh(){
-    setNum('r-arrivals',R.arrivals); setNum('r-applies',R.applies);
-    setNum('r-disc',R.disc); setNum('r-switch',R.switch);
-    setNum('r-frames',R.frames); setNum('r-gaps',R.gaps);
+  var R = { arrivals:0, applies:0, disconnected:0, switches:0, frames:0, gaps:0 };
+  var lastSeq = null;
+  var lastFrameAt = 0;
+  var gapLatched = false;
+  var tickQueued = false;
+  var tickFlip = false;
+  var lastUnknownRate = null;
+  var lastLinesProcessed = null;
+  var lastHelloSnapshotKey = null;
+  var activity = {
+    arrivals: { until: 0, count: 0 },
+    applies: { until: 0, count: 0 },
+    disconnected: { until: 0, count: 0 }
+  };
+
+  var el = {
+    connectionStatus: document.getElementById('connection-status'),
+    connectionText: document.getElementById('connection-status-text'),
+    streamStatus: document.getElementById('stream-status'),
+    streamText: document.getElementById('stream-status-text'),
+    parserMeta: document.getElementById('parser-meta'),
+    nodeVersion: document.getElementById('node-version'),
+    nodeNetwork: document.getElementById('node-network'),
+    nodeName: document.getElementById('node-name'),
+    nodeHeight: document.getElementById('node-height'),
+    nodeHeadersHeight: document.getElementById('node-headers-height'),
+    nodeProcessingLag: document.getElementById('node-processing-lag'),
+    nodeSync: document.getElementById('node-sync'),
+    nodePeers: document.getElementById('node-peers'),
+    nodeMempool: document.getElementById('node-mempool'),
+    nodeMining: document.getElementById('node-mining'),
+    matrixSpb: document.getElementById('matrix-spb'),
+    matrixTip: document.getElementById('matrix-tip'),
+    matrixForks: document.getElementById('matrix-forks'),
+    matrixDepth: document.getElementById('matrix-depth'),
+    matrixDifficulty: document.getElementById('matrix-difficulty'),
+    healthUnknownRate: document.getElementById('health-unknown-rate'),
+    healthLines: document.getElementById('health-lines'),
+    healthLast: document.getElementById('health-last'),
+    rollupArrivals: document.getElementById('rollup-arrivals'),
+    rollupApplies: document.getElementById('rollup-applies'),
+    rollupDisconnected: document.getElementById('rollup-disconnected'),
+    rollupSwitches: document.getElementById('rollup-switches'),
+    rollupFrames: document.getElementById('rollup-frames'),
+    rollupGaps: document.getElementById('rollup-gaps'),
+    heartbeat: document.getElementById('heartbeat'),
+    heartbeatSeq: document.getElementById('heartbeat-seq'),
+    heartbeatArrivals: document.getElementById('heartbeat-arrivals'),
+    heartbeatApplies: document.getElementById('heartbeat-applies'),
+    heartbeatDisconnected: document.getElementById('heartbeat-disconnected'),
+    heartbeatArrivalsCard: document.getElementById('activity-arrivals'),
+    heartbeatAppliesCard: document.getElementById('activity-applies'),
+    heartbeatDisconnectedCard: document.getElementById('activity-disconnected'),
+    heartbeatArrivalsLamp: document.getElementById('activity-arrivals-lamp'),
+    heartbeatAppliesLamp: document.getElementById('activity-applies-lamp'),
+    heartbeatDisconnectedLamp: document.getElementById('activity-disconnected-lamp'),
+    heartbeatArrivalsCount: document.getElementById('heartbeat-arrivals-count'),
+    heartbeatAppliesCount: document.getElementById('heartbeat-applies-count'),
+    heartbeatDisconnectedCount: document.getElementById('heartbeat-disconnected-count'),
+    heartbeatEmitted: document.getElementById('heartbeat-emitted'),
+    noticeList: document.getElementById('notice-list')
+  };
+
+  function displayValue(v){ return (v === null || v === undefined || v === '') ? '-' : String(v); }
+  function setText(node, value){ node.textContent = displayValue(value); }
+  function setTitledText(node, value){
+    var text = displayValue(value);
+    node.textContent = text;
+    node.title = text === '-' ? '' : text;
   }
-  function append(cls, text){
-    var d = document.createElement('div'); d.className = cls; d.textContent = text;
-    logEl.insertBefore(d, logEl.firstChild);
-    while (logEl.childNodes.length > 40) logEl.removeChild(logEl.lastChild);
+
+  function setConnectionStatus(status){
+    el.connectionText.textContent = status;
+    el.connectionStatus.className = 'status status-' + status.toLowerCase();
+  }
+
+  function setStreamStatus(status){
+    var cls = status === 'GAP DETECTED' ? 'gap' : status.toLowerCase();
+    el.streamText.textContent = status;
+    el.streamStatus.className = 'status status-' + cls;
+  }
+
+  function updateStreamStatusAfterFrame(){ setStreamStatus(gapLatched ? 'GAP DETECTED' : 'LIVE'); }
+
+  function refreshRollups(){
+    setText(el.rollupArrivals, R.arrivals);
+    setText(el.rollupApplies, R.applies);
+    setText(el.rollupDisconnected, R.disconnected);
+    setText(el.rollupSwitches, R.switches);
+    setText(el.rollupFrames, R.frames);
+    setText(el.rollupGaps, R.gaps);
+  }
+
+  function noticeClass(kind){
+    if (kind === 'gap') return 'notice notice-gap';
+    if (kind === 'event') return 'notice notice-event';
+    if (kind === 'health') return 'notice notice-health';
+    if (kind === 'error') return 'notice notice-error';
+    return 'notice notice-hello';
+  }
+
+  function addNotice(kind, text, ts){
+    var row = document.createElement('div');
+    var time = document.createElement('time');
+    var body = document.createElement('span');
+    row.className = noticeClass(kind);
+    time.textContent = ts || new Date().toLocaleTimeString();
+    body.textContent = text;
+    row.appendChild(time);
+    row.appendChild(body);
+    el.noticeList.insertBefore(row, el.noticeList.firstChild);
+    while (el.noticeList.childNodes.length > NOTICE_LIMIT) el.noticeList.removeChild(el.noticeList.lastChild);
+  }
+
+  function markUnavailable(message){
+    var text = message || 'info unavailable';
+    [el.nodeVersion, el.nodeNetwork, el.nodeName, el.nodeHeight, el.nodeHeadersHeight,
+     el.nodeProcessingLag, el.nodeSync, el.nodePeers, el.nodeMempool, el.nodeMining,
+     el.matrixSpb, el.matrixDifficulty]
+      .forEach(function(node){ node.textContent = text; node.title = text; node.className = 'unavailable'; });
+    el.matrixTip.textContent = text;
+    el.matrixTip.title = text;
+    el.matrixTip.className = 'truncate unavailable';
+  }
+
+  function clearUnavailable(){
+    [el.nodeVersion, el.nodeNetwork, el.nodeName, el.nodeHeight, el.nodeHeadersHeight,
+     el.nodeProcessingLag, el.nodeSync, el.nodePeers, el.nodeMempool, el.nodeMining,
+     el.matrixSpb, el.matrixDifficulty]
+      .forEach(function(node){ node.className = ''; });
+    el.matrixTip.className = 'truncate';
+  }
+
+  function isFiniteNumber(v){
+    return typeof v === 'number' && isFinite(v);
+  }
+
+  function formatLag(blocks){
+    return blocks === 1 ? '1 block' : blocks + ' blocks';
+  }
+
+  function updateChainProgress(c){
+    setText(el.nodeHeight, c.fullHeight);
+    setText(el.nodeHeadersHeight, c.headersHeight);
+    if (isFiniteNumber(c.fullHeight) && isFiniteNumber(c.headersHeight)) {
+      var lag = Math.max(0, c.headersHeight - c.fullHeight);
+      setText(el.nodeProcessingLag, formatLag(lag));
+      if (c.fullHeight === c.headersHeight) {
+        setText(el.nodeSync, 'synchronized');
+      } else if (c.headersHeight > c.fullHeight) {
+        setText(el.nodeSync, 'processing');
+      } else {
+        setText(el.nodeSync, 'height mismatch');
+      }
+    } else {
+      setText(el.nodeProcessingLag, '-');
+      setText(el.nodeSync, c.stateType);
+    }
+  }
+
+  function updateInfo(c){
+    if (!c.available) { markUnavailable('unavailable'); return; }
+    clearUnavailable();
+    setTitledText(el.nodeVersion, c.appVersion);
+    setText(el.nodeNetwork, c.network);
+    setTitledText(el.nodeName, c.nodeName);
+    updateChainProgress(c);
+    setText(el.nodePeers, c.peersCount);
+    setText(el.nodeMempool, c.unconfirmedCount);
+    setText(el.nodeMining, c.isMining ? 'mining' : 'not mining');
+    setText(el.matrixSpb, c.subblocksPerBlock);
+    setTitledText(el.matrixDifficulty, c.difficulty);
+    var tip = c.bestInputBlock ? String(c.bestInputBlock) : '(none)';
+    el.matrixTip.textContent = tip;
+    el.matrixTip.title = tip;
+  }
+
+  function updateTree(c){
+    setText(el.matrixForks, c.forks);
+    setText(el.matrixDepth, c.bestDepth);
+  }
+
+  function markActivity(name, value){
+    var count = Number(value) || 0;
+    if (count > 0) {
+      activity[name].until = Date.now() + ACTIVITY_HOLD_MS;
+      activity[name].count = count;
+    }
+  }
+
+  function setActivityLamp(name, nodes, lampClass){
+    var active = Date.now() < activity[name].until;
+    nodes.card.className = 'pulse-value activity-' + lampClass + (active ? ' is-active' : '');
+    nodes.lamp.className = 'activity-lamp lamp-' + lampClass + (active ? ' is-active' : '');
+    nodes.state.textContent = active ? 'ACTIVE' : 'QUIET';
+    if (active && activity[name].count > 1) {
+      nodes.count.textContent = 'x' + activity[name].count;
+      nodes.count.className = 'pulse-count is-visible';
+    } else {
+      nodes.count.textContent = '';
+      nodes.count.className = 'pulse-count';
+    }
+  }
+
+  function refreshActivityLamps(){
+    setActivityLamp('arrivals', {
+      card: el.heartbeatArrivalsCard,
+      lamp: el.heartbeatArrivalsLamp,
+      state: el.heartbeatArrivals,
+      count: el.heartbeatArrivalsCount
+    }, 'arrival');
+    setActivityLamp('applies', {
+      card: el.heartbeatAppliesCard,
+      lamp: el.heartbeatAppliesLamp,
+      state: el.heartbeatApplies,
+      count: el.heartbeatAppliesCount
+    }, 'apply');
+    setActivityLamp('disconnected', {
+      card: el.heartbeatDisconnectedCard,
+      lamp: el.heartbeatDisconnectedLamp,
+      state: el.heartbeatDisconnected,
+      count: el.heartbeatDisconnectedCount
+    }, 'disconnected');
+  }
+
+  function updateHeartbeat(c){
+    setText(el.heartbeatSeq, c.seq);
+    markActivity('arrivals', c.arrivals);
+    markActivity('applies', c.applies);
+    markActivity('disconnected', c.disconnected);
+    refreshActivityLamps();
+    setText(el.heartbeatEmitted, 'Server emitted ' + displayValue(c.tEmitted));
+
+    if (!prefersReducedMotion && !tickQueued) {
+      tickQueued = true;
+      window.requestAnimationFrame(function(){
+        tickFlip = !tickFlip;
+        el.heartbeat.classList.remove(tickFlip ? 'tick-b' : 'tick-a');
+        el.heartbeat.classList.add(tickFlip ? 'tick-a' : 'tick-b');
+        tickQueued = false;
+      });
+    }
+  }
+
+  function updateHealth(c){
+    var rate = displayValue(c.unknownRate);
+    var lines = displayValue(c.linesProcessed);
+    setText(el.healthUnknownRate, rate);
+    setText(el.healthLines, lines);
+    setText(el.healthLast, new Date().toLocaleTimeString());
+
+    if (lastUnknownRate !== null && c.unknownRate !== lastUnknownRate) {
+      addNotice('health', 'Parser unknown-line rate changed to ' + rate);
+    }
+    if (lastLinesProcessed !== null && typeof c.linesProcessed === 'number' && c.linesProcessed < lastLinesProcessed) {
+      addNotice('health', 'Parser lines processed decreased from ' + lastLinesProcessed + ' to ' + c.linesProcessed + '; parser may have reset or restarted');
+    }
+    if (c.unknownRate !== undefined) lastUnknownRate = c.unknownRate;
+    if (typeof c.linesProcessed === 'number') lastLinesProcessed = c.linesProcessed;
+  }
+
+  function detectSequenceGap(c){
+    // Protocol invariant: only numeric c.seq participates in stream gap detection.
+    // Out-of-band node info cards carry infoSeq and must never be compared with seq.
+    if (typeof c.seq !== 'number') return;
+    if (lastSeq !== null && c.seq !== lastSeq + 1) {
+      R.gaps += 1;
+      gapLatched = true;
+      setStreamStatus('GAP DETECTED');
+      addNotice('gap', 'Sequence gap detected: ' + lastSeq + ' -> ' + c.seq);
+      refreshRollups();
+    }
+    lastSeq = c.seq;
+  }
+
+  function handleCard(c){
+    detectSequenceGap(c);
+
+    if (c.type === 'hello') {
+      var helloText = 'schema ' + displayValue(c.schema) + ', parser ' + displayValue(c.parserVersion) + ', window ' + displayValue(c.windowMs) + 'ms';
+      setText(el.parserMeta, 'parser ' + displayValue(c.parserVersion) + ' / window ' + displayValue(c.windowMs) + 'ms');
+      if (c.snapshot === true) {
+        if (helloText !== lastHelloSnapshotKey) {
+          addNotice('hello', 'Session metadata restored: ' + helloText);
+          lastHelloSnapshotKey = helloText;
+        }
+      } else {
+        addNotice('hello', 'Session started: ' + helloText);
+      }
+    } else if (c.type === 'frame') {
+      R.frames += 1;
+      R.arrivals += Number(c.arrivals) || 0;
+      R.applies += Number(c.applies) || 0;
+      R.disconnected += Number(c.disconnected) || 0;
+      lastFrameAt = Date.now();
+      updateHeartbeat(c);
+      refreshRollups();
+      updateStreamStatusAfterFrame();
+    } else if (c.type === 'event') {
+      R.switches += 1;
+      refreshRollups();
+      addNotice('event', 'Fork switch: rolling back ' + displayValue(c.rollingBack) + ', processed ' + displayValue(c.processed), c.ts);
+    } else if (c.type === 'health') {
+      updateHealth(c);
+    } else if (c.type === 'info') {
+      updateInfo(c);
+    } else if (c.type === 'tree') {
+      updateTree(c);
+    }
   }
 
   function connect(){
-    es = new EventSource('/events');
-    es.onopen = function(){ setState('CONNECTED'); };
-    es.onerror = function(){ setState('DISCONNECTED'); };
+    var es = new EventSource('/events');
+    es.onopen = function(){ setConnectionStatus('CONNECTED'); };
+    es.onerror = function(){ setConnectionStatus('DISCONNECTED'); };
     es.onmessage = function(ev){
-      var c; try { c = JSON.parse(ev.data); } catch(e){ return; }
-      // gap detection runs ONLY on in-band stream cards (hello/frame/event/health/tree),
-      // which carry a numeric seq. Out-of-band cards (info) have infoSeq, not seq, and
-      // must NOT participate in gap detection.
-      if (typeof c.seq === 'number'){
-        if (lastSeq !== null && c.seq !== lastSeq + 1){
-          R.gaps++; append('card-gap', 'GAP: seq jumped '+lastSeq+' -> '+c.seq);
-          setState('GAP');
-        }
-        lastSeq = c.seq;
-      }
-
-      if (c.type === 'hello'){
-        document.getElementById('parser').textContent = c.parserVersion + ' @ ' + c.windowMs + 'ms';
-        append('card-hello', 'hello  '+JSON.stringify(c));
-      } else if (c.type === 'frame'){
-        R.frames++;
-        R.arrivals += c.arrivals; R.applies += c.applies; R.disc += c.disconnected;
-        lastFrameAt = Date.now();
-        if (stateEl.textContent !== 'CONNECTED') setState('CONNECTED');
-        // only log nonzero frames to keep the sink readable
-        if (c.arrivals + c.applies + c.disconnected > 0)
-          append('card-frame', 'frame  seq='+c.seq+'  a='+c.arrivals+' ap='+c.applies+' d='+c.disconnected+'  ('+c.tEmitted+')');
-      } else if (c.type === 'event'){
-        R.switch++;
-        append('card-event', 'EVENT  fork_switch rollingBack='+c.rollingBack+' processed='+c.processed+'  ('+c.ts+')');
-      } else if (c.type === 'health'){
-        append('card-health', 'health unknownRate='+c.unknownRate+' lines='+c.linesProcessed);
-      } else if (c.type === 'info'){
-        if (c.available){
-          setT('i-ver', c.appVersion); setT('i-net', c.network); setT('i-name', c.nodeName);
-          setT('i-height', c.fullHeight);
-          setT('i-sync', (c.fullHeight===c.headersHeight) ? 'OK' : (c.headersHeight+' hdr'));
-          setT('i-peers', c.peersCount); setT('i-mem', c.unconfirmedCount);
-          setT('i-mining', c.isMining ? 'ON' : 'off');
-          setT('i-spb', c.subblocksPerBlock);
-          setT('i-tip', c.bestInputBlock ? (c.bestInputBlock.slice(0,10)+'..') : '(none)');
-          setT('i-diff', c.difficulty);
-        } else { setT('i-ver', 'info unavailable'); }
-      } else if (c.type === 'tree'){
-        setT('i-forks', c.forks); setT('i-depth', c.bestDepth);
-      }
-      refresh();
+      var c;
+      try { c = JSON.parse(ev.data); } catch(e) { return; }
+      handleCard(c);
     };
   }
 
-  // stale detector: frames should arrive ~10/sec; if none for STALE_MS, say STALE
-  setInterval(function(){
-    if (stateEl.textContent === 'CONNECTED' && lastFrameAt &&
-        Date.now() - lastFrameAt > STALE_MS){
-      setState('STALE');
-    }
+  setConnectionStatus('DISCONNECTED');
+  setStreamStatus('WAITING');
+  refreshRollups();
+  refreshActivityLamps();
+
+  // Frames should arrive about every 100ms. Staleness is about frame freshness,
+  // separate from EventSource transport state and from the latched gap warning.
+  window.setInterval(function(){
+    refreshActivityLamps();
+    if (!gapLatched && lastFrameAt && Date.now() - lastFrameAt > STALE_MS) setStreamStatus('STALE');
   }, 200);
 
   connect();

@@ -128,9 +128,8 @@ def main():
                                   "rollingBack": ev.get("rolledBack"),
                                   "processed": ev.get("processed")})
                         elif kind == "tree_status":
-                            # forward as a lightweight 'tree' card so the header strip
-                            # can show live competing-forks count + best depth. Out-of-band
-                            # like info: carries no stream seq, excluded from gap detection.
+                            # forward as a lightweight sequenced 'tree' card so the
+                            # dashboard can show live competing-forks count + best depth.
                             emit({"type": "tree", "ts": ts,
                                   "forks": ev.get("forks"),
                                   "bestDepth": ev.get("bestDepth"),

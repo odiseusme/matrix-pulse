@@ -28,10 +28,33 @@ INDEX_PATH = os.path.join(HERE, "index.html")
 # --- global fan-out: each connected SSE client gets its own bounded queue ---
 _clients = set()
 _clients_lock = threading.Lock()
+_hello_snapshot = None
 QUEUE_MAX = 1000  # per-client cap; past this we drop oldest (bounded memory)
 
-def broadcast(line):
+def _snapshot_hello_line(line):
+    try:
+        card = json.loads(line)
+    except Exception:
+        return None
+    if not isinstance(card, dict) or card.get("type") != "hello":
+        return None
+    snapshot = card.copy()
+    snapshot.pop("seq", None)
+    snapshot["snapshot"] = True
+    return json.dumps(snapshot, separators=(",", ":"))
+
+def register_client(q):
     with _clients_lock:
+        _clients.add(q)
+        if _hello_snapshot is not None:
+            q.put_nowait(_hello_snapshot)
+
+def broadcast(line):
+    global _hello_snapshot
+    snapshot = _snapshot_hello_line(line)
+    with _clients_lock:
+        if snapshot is not None:
+            _hello_snapshot = snapshot
         dead = []
         for q in _clients:
             try:
@@ -117,8 +140,7 @@ class Handler(BaseHTTPRequestHandler):
                 "X-Accel-Buffering": "no",
             })
             q = queue.Queue()
-            with _clients_lock:
-                _clients.add(q)
+            register_client(q)
             try:
                 while True:
                     line = q.get()  # blocks
